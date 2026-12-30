@@ -414,16 +414,20 @@ class ReportController extends Controller
             else
                 $warehouse_id = 0;
             if(!$warehouse_id) {
-                $total_item = DB::table('product_warehouse')
-                            ->join('products', 'product_warehouse.product_id', '=', 'products.id')
-                            ->where([
-                                ['products.is_active', true],
-                                ['product_warehouse.qty', '>' , 0]
-                            ])->count();
+                $allWarehouseStock = DB::table('product_warehouse')
+                    ->join('products', 'product_warehouse.product_id', '=', 'products.id')
+                    ->join('warehouses', 'product_warehouse.warehouse_id', '=', 'warehouses.id')
+                    ->where('products.is_active', true)
+                    ->where('warehouses.is_active', true);
 
-                $total_qty = Product::where('is_active', true)->sum('qty');
-                $total_price = DB::table('products')->where('is_active', true)->sum(DB::raw('price * qty'));
-                $total_cost = DB::table('products')->where('is_active', true)->sum(DB::raw('cost * qty'));
+                $total_item = (clone $allWarehouseStock)
+                    ->where('product_warehouse.qty', '>', 0)
+                    ->count();
+                $total_qty = (clone $allWarehouseStock)->sum('product_warehouse.qty');
+                $total_price = (clone $allWarehouseStock)
+                    ->sum(DB::raw('products.price * product_warehouse.qty'));
+                $total_cost = (clone $allWarehouseStock)
+                    ->sum(DB::raw('products.cost * product_warehouse.qty'));
             }
             else {
                 $total_item = DB::table('product_warehouse')

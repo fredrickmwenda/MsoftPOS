@@ -1,6 +1,8 @@
 @php
-    // Fetch the general settings safely.
-    $setting = \App\Models\GeneralSetting::latest()->first();
+    $ecommerceSetup = \App\Models\EcommerceSetup::allGrouped();
+    $identitySettings = $ecommerceSetup['identity'] ?? [];
+    $contactSettings = $ecommerceSetup['contact'] ?? [];
+    $addressSettings = $ecommerceSetup['address'] ?? [];
 
     // Helper to safely resolve public path for images (logos, favicons)
     // If the DB only stores the filename (e.g., 'logo.png'), it prepends 'logo/'
@@ -14,16 +16,15 @@
         return $defaultDir . '/' . $path;
     };
 
-    // Provide safe defaults for all settings
-    $siteTitle      = $setting->site_title      ?? config('app.name', 'JoexPOS');
-    $siteLogo       = $resolveAssetPath($setting->site_logo ?? null, 'logo');
-    $siteFavicon    = $resolveAssetPath($setting->site_favicon ?? null, 'logo');
-    $companyName    = $setting->company_name    ?? 'ARK AND STAR ENTERPRISE';
-    $phoneNumber    = $setting->phone           ?? '+233 24 516 8718';
-    $whatsappNumber = $setting->whatsapp_number ?? $setting->phone ?? '233245168718';
-    $emailAddress   = $setting->email           ?? 'info@arkandstar.com';
-    $address        = $setting->address         ?? '';
-    $developedBy    = $setting->developed_by    ?? 'Msoft Ghana';
+    $siteTitle = $identitySettings['name'] ?? config('app.name', 'JoexPOS');
+    $siteLogo = $resolveAssetPath($identitySettings['logo'] ?? null, 'logo');
+    $siteFavicon = null;
+    $companyName = $identitySettings['name'] ?? $siteTitle;
+    $storeDescription = $identitySettings['description'] ?? '';
+    $phoneNumber = $contactSettings['phone'] ?? '';
+    $whatsappNumber = $contactSettings['whatsapp'] ?? $phoneNumber;
+    $emailAddress = $contactSettings['email'] ?? '';
+    $address = $addressSettings['location'] ?? '';
 
     // Normalize WhatsApp number (strip non-digits, ensure country code)
     $whatsappNumber = preg_replace('/[^0-9]/', '', $whatsappNumber);
@@ -45,7 +46,7 @@
         $wishlistCount = \App\Models\Wishlist::where('customer_id', auth()->guard('customer')->id())->count();
     }
 
-    $storeDesign = setting('design', []);
+    $storeDesign = $ecommerceSetup['design'] ?? [];
     $storeColor = function ($key, $fallback) use ($storeDesign) {
         $color = $storeDesign[$key] ?? $fallback;
         return is_string($color) && preg_match('/\\A#[0-9A-Fa-f]{6}\\z/', $color) ? $color : $fallback;
@@ -124,7 +125,7 @@
                 @endif
             </a>
 
-            <form class="search-box" method="GET" action="{{ route('shop.index') }}">
+            <form class="search-box" method="GET" action="{{ route('all.products') }}">
                 <span class="search-icon">⌕</span>
                 <input type="search" name="q" value="{{ request('q') }}" placeholder="What are you looking for?">
                 <button type="submit">Search</button>
@@ -170,7 +171,9 @@
         <div class="container footer-grid">
             <div>
                 <h4>{{ $siteTitle }}</h4>
-                <p>Affordable, reliable and durable tools, building materials and expert support for contractors, tradespeople and home projects.</p>
+                @if($storeDescription)
+                    <p>{{ $storeDescription }}</p>
+                @endif
 
                 @php
                     $whatsappMessage = urlencode("Hello " . $siteTitle . ", I would like to make an inquiry.");
@@ -216,11 +219,36 @@
 
             <div>
                 <h4>CONTACT US</h4>
+                @php
+                    $footerContact = $contactSettings;
+                    $footerAddress = $addressSettings;
+                    $footerLocations = array_filter([
+                        $footerAddress['location'] ?? '',
+                        $footerAddress['location_two'] ?? '',
+                    ]);
+                    $footerHours = $ecommerceSetup['hours'] ?? [];
+                    $footerPhone = $footerContact['phone'] ?? '';
+                    $footerEmail = $footerContact['email'] ?? '';
+                    $footerSupportEmail = $footerContact['support_email'] ?? '';
+                @endphp
                 <ul>
-                    <li>{{ $address }}</li>
-                    <li>Monday–Saturday: 8:00 AM–6:00 PM</li>
-                    <li>Phone: {{ $phoneNumber }}</li>
-                    <li>Email: {{ $emailAddress }}</li>
+                    @foreach($footerLocations as $location)
+                        <li>{{ $location }}</li>
+                    @endforeach
+                    @foreach($footerHours as $day => $hours)
+                        @if($day && $hours)
+                            <li>{{ $day }}: {{ $hours }}</li>
+                        @endif
+                    @endforeach
+                    @if($footerPhone)
+                        <li>Phone: <a href="tel:{{ preg_replace('/[^0-9+]/', '', $footerPhone) }}">{{ $footerPhone }}</a></li>
+                    @endif
+                    @if($footerEmail)
+                        <li>Email: <a href="mailto:{{ $footerEmail }}">{{ $footerEmail }}</a></li>
+                    @endif
+                    @if($footerSupportEmail && $footerSupportEmail !== $footerEmail)
+                        <li>Support: <a href="mailto:{{ $footerSupportEmail }}">{{ $footerSupportEmail }}</a></li>
+                    @endif
                 </ul>
 
                 @include('frontend.partials.social-links', ['context' => 'footer'])
@@ -229,7 +257,7 @@
         </div>
         <div class="container footer-bottom">
             <span>© {{ date('Y') }} {{ $siteTitle }}. All rights reserved.</span>
-            <span>Powered by <a href="https://msoftghana.com/en/" target="_blank" rel="noopener noreferrer" class="developer-link">{{ $developedBy }}</a></span>
+
         </div>
     </footer>
 

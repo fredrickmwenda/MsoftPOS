@@ -14,6 +14,10 @@ class StorefrontController extends Controller
         $query = trim((string) $request->input('q', ''));
         $categorySlug = trim((string) $request->input('category', ''));
 
+        if ($query !== '' || $categorySlug !== '' || $request->filled('min_price') || $request->filled('max_price')) {
+            return redirect()->route('all.products', $request->only('q', 'category', 'min_price', 'max_price'));
+        }
+
         // ✅ CHANGED: Only show categories that have at least 1 e-commerce product
         // ✅ CHANGED: Count only active + e-commerce products per category
         $categories = Category::where('is_active', true)
@@ -132,22 +136,16 @@ class StorefrontController extends Controller
             ->get();
 
         foreach ($categories as $category) {
-            if (empty($category->slug)) {
-                $category->slug = Str::slug($category->name);
-            }
+            $category->slug = Str::slug($category->slug ?: $category->name);
         }
 
         $selectedCategory = null;
         if ($categorySlug !== '') {
-            $selectedCategory = $categories->first(function ($category) use ($categorySlug) {
-                return $category->slug === $categorySlug;
+            $normalizedCategorySlug = Str::slug($categorySlug);
+            $selectedCategory = $categories->first(function ($category) use ($normalizedCategorySlug) {
+                return $category->slug === $normalizedCategorySlug
+                    || Str::slug($category->name) === $normalizedCategorySlug;
             });
-
-            if (! $selectedCategory) {
-                $selectedCategory = $categories->first(function ($category) use ($categorySlug) {
-                    return Str::slug($category->name) === $categorySlug;
-                });
-            }
         }
 
         // ✅ CHANGED: Added ->where('is_ecommerce', true)
@@ -163,7 +161,10 @@ class StorefrontController extends Controller
             $productsQuery->where(function ($productQuery) use ($query) {
                 $productQuery->where('name', 'like', "%{$query}%")
                     ->orWhere('code', 'like', "%{$query}%")
-                    ->orWhere('product_details', 'like', "%{$query}%");
+                    ->orWhere('product_details', 'like', "%{$query}%")
+                    ->orWhereHas('category', function ($categoryQuery) use ($query) {
+                        $categoryQuery->where('name', 'like', "%{$query}%");
+                    });
             });
         }
 

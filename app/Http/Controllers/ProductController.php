@@ -495,14 +495,15 @@ class ProductController extends Controller
     public function store(Request $request)
     {
         $this->validate($request, [
+            'type' => ['required', Rule::in(['standard', 'combo', 'digital', 'service'])],
             'code' => [
-                'max:255',
+                'required', 'max:255',
                 Rule::unique('products')->where(function ($query) {
                     return $query->where('is_active', 1);
                 }),
             ],
             'name' => [
-                'max:255',
+                'required', 'string', 'max:255',
                 Rule::unique('products')->where(function ($query) {
                     return $query->where('is_active', 1);
                 }),
@@ -518,15 +519,12 @@ class ProductController extends Controller
         $data = $request->except('image', 'file');
         $data['product_barcode'] = $request->product_barcode;
         $data['box_barcode'] = $request->box_barcode;
-        if (strpos($request->wholesale_price, '.') === false) {
-            $data['wholesale_price'] = number_format((float)$request->wholesale_price, 2, '.', '');
-        } else {
-            $data['wholesale_price'] = $request->wholesale_price;
-        }
+        $wholesalePrice = (string) $request->input('wholesale_price', '0');
+        $data['wholesale_price'] = number_format((float) $wholesalePrice, 2, '.', '');
 
         if (isset($data['is_variant'])) {
-            $data['variant_option'] = json_encode($data['variant_option']);
-            $data['variant_value']  = json_encode($data['variant_value']);
+            $data['variant_option'] = json_encode($data['variant_option'] ?? []);
+            $data['variant_value']  = json_encode($data['variant_value'] ?? []);
         } else {
             $data['variant_option'] = $data['variant_value'] = null;
         }
@@ -535,16 +533,18 @@ class ProductController extends Controller
         $data['slug'] = preg_replace('/[^A-Za-z0-9\-]/', '', $data['slug']);
         $data['slug'] = str_replace('\/', '/', $data['slug']);
         if ($data['type'] == 'combo') {
-            $data['product_list'] = implode(",", $data['product_id']);
-            $data['variant_list'] = implode(",", $data['variant_id']);
-            $data['qty_list']     = implode(",", $data['product_qty']);
-            $data['price_list']   = implode(",", $data['unit_price']);
+            $data['product_list'] = implode(",", $data['product_id'] ?? []);
+            $data['variant_list'] = implode(",", $data['variant_id'] ?? []);
+            $data['qty_list']     = implode(",", $data['product_qty'] ?? []);
+            $data['price_list']   = implode(",", $data['unit_price'] ?? []);
             $data['cost'] = $data['unit_id'] = $data['purchase_unit_id'] = $data['sale_unit_id'] = 0;
         } elseif ($data['type'] == 'digital' || $data['type'] == 'service') {
             $data['cost'] = $data['unit_id'] = $data['purchase_unit_id'] = $data['sale_unit_id'] = 0;
         }
 
-        $data['product_details'] = str_replace('"', '@', $data['product_details']);
+        $data['product_details'] = str_replace('"', '@', $data['product_details'] ?? '');
+        $data['starting_date'] = $data['starting_date'] ?? null;
+        $data['last_date'] = $data['last_date'] ?? null;
 
         if ($data['starting_date']) {
             $data['starting_date'] = date('Y-m-d', strtotime($data['starting_date']));
@@ -560,6 +560,7 @@ class ProductController extends Controller
         $images = $request->image;
         $image_names = [];
         if ($images) {
+            File::ensureDirectoryExists(public_path('images/product'));
             if (!File::exists(public_path('images/product/large'))) {
                 File::makeDirectory(public_path('images/product/large'), 0777, true);
             }
@@ -573,17 +574,17 @@ class ProductController extends Controller
                 $ext = pathinfo($image->getClientOriginalName(), PATHINFO_EXTENSION);
                 $imageName = date("Ymdhis") . ($key + 1) . '.' . $ext;
                 if (!config('database.connections.saleprosaas_landlord')) {
-                    $image->move(public_path('images/brand'), $imageName);
+                    $image->move(public_path('images/product'), $imageName);
                 } else {
                     $imageName = $this->getTenantId() . '_' . $imageName;
-                    $image->move(public_path('images/brand'), $imageName);
+                    $image->move(public_path('images/product'), $imageName);
                 }
                 foreach (['large', 'medium', 'small'] as $size) {
                     if (!file_exists(public_path("images/product/{$size}"))) {
                         mkdir(public_path("images/product/{$size}"), 0777, true);
                     }
                 }
-                $sourcePath = public_path('images/brand/' . $imageName);
+                $sourcePath = public_path('images/product/' . $imageName);
                 $img_lg = Image::make($sourcePath)->fit(500, 500)->save(public_path('images/product/large/' . $imageName), 90);
                 $img_md = Image::make($sourcePath)->fit(250, 250)->save(public_path('images/product/medium/' . $imageName), 100);
                 $img_sm = Image::make($sourcePath)->fit(100, 100)->save(public_path('images/product/small/' . $imageName), 100);
@@ -596,10 +597,10 @@ class ProductController extends Controller
 
         $file = $request->file;
         if ($file) {
+            File::ensureDirectoryExists(public_path('product/files'));
             $ext = pathinfo($file->getClientOriginalName(), PATHINFO_EXTENSION);
-            $fileName = strtotime(date('Y-m-d H:i:s'));
-            $fileName = $fileName . '.' . $ext;
-            $file->move('public/product/files', $fileName);
+            $fileName = time() . '_' . uniqid() . ($ext ? '.' . $ext : '');
+            $file->move(public_path('product/files'), $fileName);
             $data['file'] = $fileName;
         }
         if (!isset($data['is_sync_disable']) && \Schema::hasColumn('products', 'is_sync_disable')) {
@@ -734,8 +735,8 @@ class ProductController extends Controller
         // INITIAL STOCK for non-variant products (unchanged from original)
         $initial_stock = 0;
         if (!isset($data['is_variant']) && isset($data['is_initial_stock']) && !isset($data['is_batch'])) {
-            foreach ($data['stock_warehouse_id'] as $key => $warehouse_id) {
-                $stock = $data['stock'][$key];
+            foreach (($data['stock_warehouse_id'] ?? []) as $key => $warehouse_id) {
+                $stock = $data['stock'][$key] ?? 0;
                 if ($stock > 0) {
                     $this->autoPurchase($lims_product_data, $warehouse_id, $stock);
                     $initial_stock += $stock;
@@ -749,11 +750,12 @@ class ProductController extends Controller
         }
 
         if (isset($data['is_diffPrice'])) {
-            foreach ($data['diff_price'] as $key => $diff_price) {
-                if ($diff_price) {
+            foreach (($data['diff_price'] ?? []) as $key => $diff_price) {
+                $warehouse_id = $data['warehouse_id'][$key] ?? null;
+                if ($diff_price && $warehouse_id) {
                     Product_Warehouse::create([
                         "product_id"   => $lims_product_data->id,
-                        "warehouse_id" => $data["warehouse_id"][$key],
+                        "warehouse_id" => $warehouse_id,
                         "qty"          => 0,
                         "price"        => $diff_price
                     ]);
@@ -774,7 +776,7 @@ class ProductController extends Controller
         }
         $this->cacheForget('product_list');
         $this->cacheForget('product_list_with_variant');
-        \Session::flash('create_message', 'Product created successfully');
+        return redirect()->route('products.index')->with('create_message', 'Product created successfully');
     }
 
 
@@ -785,19 +787,20 @@ class ProductController extends Controller
      */
     public function updateProduct(Request $request)
     {
-        info($request->all());
         if (!env('USER_VERIFIED')) {
             return redirect()->back()->with('not_permitted', 'This feature is disable for demo!');
         } else {
             $this->validate($request, [
+                'id' => ['required', 'integer', 'exists:products,id'],
+                'type' => ['required', Rule::in(['standard', 'combo', 'digital', 'service'])],
                 'name' => [
-                    'max:255',
+                    'required', 'string', 'max:255',
                     Rule::unique('products')->ignore($request->input('id'))->where(function ($query) {
                         return $query->where('is_active', 1);
                     }),
                 ],
                 'code' => [
-                    'max:255',
+                    'required', 'max:255',
                     Rule::unique('products')->ignore($request->input('id'))->where(function ($query) {
                         return $query->where('is_active', 1);
                     }),
@@ -820,10 +823,10 @@ class ProductController extends Controller
             $data['slug'] = preg_replace('/[^A-Za-z0-9\-]/', '', $data['slug']);
             $data['slug'] = str_replace('\/', '/', $data['slug']);
             if ($data['type'] == 'combo') {
-                $data['product_list'] = implode(",", $data['product_id']);
-                $data['variant_list'] = implode(",", $data['variant_id']);
-                $data['qty_list']     = implode(",", $data['product_qty']);
-                $data['price_list']   = implode(",", $data['unit_price']);
+                $data['product_list'] = implode(",", $data['product_id'] ?? []);
+                $data['variant_list'] = implode(",", $data['variant_id'] ?? []);
+                $data['qty_list']     = implode(",", $data['product_qty'] ?? []);
+                $data['price_list']   = implode(",", $data['unit_price'] ?? []);
                 $data['cost'] = $data['unit_id'] = $data['purchase_unit_id'] = $data['sale_unit_id'] = 0;
             } elseif ($data['type'] == 'digital' || $data['type'] == 'service') {
                 $data['cost'] = $data['unit_id'] = $data['purchase_unit_id'] = $data['sale_unit_id'] = 0;
@@ -840,7 +843,9 @@ class ProductController extends Controller
                 $data['is_sync_disable'] = null;
             }
 
-            $data['product_details'] = str_replace('"', '@', $data['product_details']);
+            $data['product_details'] = str_replace('"', '@', $data['product_details'] ?? '');
+            $data['starting_date'] = $data['starting_date'] ?? null;
+            $data['last_date'] = $data['last_date'] ?? null;
             if ($data['starting_date']) {
                 $data['starting_date'] = date('Y-m-d', strtotime($data['starting_date']));
             }
@@ -864,15 +869,10 @@ class ProductController extends Controller
             }
 
             if ($request->image) {
-                if (!file_exists("public/images/product/large") && !is_dir("public/images/product/large")) {
-                    mkdir("public/images/product/large");
-                }
-                if (!file_exists("public/images/product/medium") && !is_dir("public/images/product/medium")) {
-                    mkdir("public/images/product/medium");
-                }
-                if (!file_exists("public/images/product/small") && !is_dir("public/images/product/small")) {
-                    mkdir("public/images/product/small");
-                }
+                File::ensureDirectoryExists(public_path('images/product'));
+                File::ensureDirectoryExists(public_path('images/product/large'));
+                File::ensureDirectoryExists(public_path('images/product/medium'));
+                File::ensureDirectoryExists(public_path('images/product/small'));
                 $images = $request->image;
                 $image_names = [];
                 $length = count(explode(",", $lims_product_data->image));
@@ -904,10 +904,10 @@ class ProductController extends Controller
 
             $file = $request->file;
             if ($file) {
+                File::ensureDirectoryExists(public_path('product/files'));
                 $ext = pathinfo($file->getClientOriginalName(), PATHINFO_EXTENSION);
-                $fileName = strtotime(date('Y-m-d H:i:s'));
-                $fileName = $fileName . '.' . $ext;
-                $file->move('public/product/files', $fileName);
+                $fileName = time() . '_' . uniqid() . ($ext ? '.' . $ext : '');
+                $file->move(public_path('product/files'), $fileName);
                 $data['file'] = $fileName;
             }
 
@@ -1048,22 +1048,23 @@ class ProductController extends Controller
                     Product_Warehouse::where('product_id', $lims_product_data->id)
                         ->where('variant_id', $product_variant_id)
                         ->delete();
-                    ProductVariant::find($product_variant_id)->delete();
+                    ProductVariant::whereKey($product_variant_id)->delete();
                 }
             }
             // =====================================================================
 
             if (isset($data['is_diffPrice'])) {
-                foreach ($data['diff_price'] as $key => $diff_price) {
-                    if ($diff_price) {
-                        $lims_product_warehouse_data = Product_Warehouse::FindProductWithoutVariant($lims_product_data->id, $data['warehouse_id'][$key])->first();
+                foreach (($data['diff_price'] ?? []) as $key => $diff_price) {
+                    $warehouse_id = $data['warehouse_id'][$key] ?? null;
+                    if ($diff_price && $warehouse_id) {
+                        $lims_product_warehouse_data = Product_Warehouse::FindProductWithoutVariant($lims_product_data->id, $warehouse_id)->first();
                         if ($lims_product_warehouse_data) {
                             $lims_product_warehouse_data->price = $diff_price;
                             $lims_product_warehouse_data->save();
                         } else {
                             Product_Warehouse::create([
                                 "product_id"   => $lims_product_data->id,
-                                "warehouse_id" => $data["warehouse_id"][$key],
+                                "warehouse_id" => $warehouse_id,
                                 "qty"          => 0,
                                 "price"        => $diff_price
                             ]);
@@ -1072,7 +1073,7 @@ class ProductController extends Controller
                 }
             } else {
                 $data['is_diffPrice'] = false;
-                foreach ($data['warehouse_id'] as $key => $warehouse_id) {
+                foreach (($data['warehouse_id'] ?? []) as $key => $warehouse_id) {
                     $lims_product_warehouse_data = Product_Warehouse::FindProductWithoutVariant($lims_product_data->id, $warehouse_id)->first();
                     if ($lims_product_warehouse_data) {
                         $lims_product_warehouse_data->price = null;
@@ -1151,7 +1152,7 @@ class ProductController extends Controller
             }
             $this->cacheForget('product_list');
             $this->cacheForget('product_list_with_variant');
-            \Session::flash('edit_message', 'Product updated successfully');
+            return redirect()->route('products.index')->with('edit_message', 'Product updated successfully');
         }
     }
 

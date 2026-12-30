@@ -1,18 +1,30 @@
+    @php
+        $footerCompanyName = setting('identity.name', config('app.name', 'Store'));
+        $footerDescription = setting('identity.description', '');
+        $footerEmail = setting('contact.email', '');
+        $footerSupportEmail = setting('contact.support_email', '');
+        $footerPhone = setting('contact.phone', '');
+        $footerWhatsapp = setting('contact.whatsapp', $footerPhone);
+        $footerLocations = array_filter([
+            setting('address.location', ''),
+            setting('address.location_two', ''),
+        ]);
+        $footerHours = setting('hours', []);
+        $footerWhatsappNumber = preg_replace('/[^0-9]/', '', $footerWhatsapp);
+        $footerWhatsappMessage = urlencode('Hello ' . $footerCompanyName . ', I would like to make an inquiry.');
+    @endphp
     <footer class="store-footer">
         <div class="container footer-grid">
             <div>
-                <h4>ARK AND STAR ENTERPRISE</h4>
-                <p>Affordable, reliable and durable tools, building materials and expert support for contractors, tradespeople and home projects.</p>
-               @php
-    // Remove spaces, +, and dashes to format for wa.me
-    $whatsappNumber = preg_replace('/[^0-9]/', '', $setting->phone ?? '233245168718');
-    // Optional: Pre-fill a default message when they open the chat
-    $whatsappMessage = urlencode("Hello " . ($setting->company_name ?? 'ARK AND STAR') . ", I would like to make an inquiry.");
-@endphp
-
-<a href="https://wa.me/{{ $whatsappNumber }}?text={{ $whatsappMessage }}" target="_blank" rel="noopener noreferrer" class="whatsapp-link">
-    Chat with us on WhatsApp
-</a>
+                <h4>{{ $footerCompanyName }}</h4>
+                @if($footerDescription)
+                    <p>{{ $footerDescription }}</p>
+                @endif
+                @if($footerWhatsappNumber)
+                    <a href="https://wa.me/{{ $footerWhatsappNumber }}?text={{ $footerWhatsappMessage }}" target="_blank" rel="noopener noreferrer" class="whatsapp-link">
+                        Chat with us on WhatsApp
+                    </a>
+                @endif
             </div>
             <div>
             <div>
@@ -25,7 +37,7 @@
                             ->take(5)
                             ->get();
                     @endphp
-                    
+
                     @foreach($footerCategories as $category)
                         <!-- Generate the slug exactly like the controller does -->
                         <li>
@@ -40,14 +52,28 @@
             <div>
                 <h4>CONTACT US</h4>
                 <ul>
-                    <li>Spintex Road, Accra</li>
-                    <li>Monday–Saturday: 8:00 AM–6:00 PM</li>
-                    <li>+233 24 516 8718</li>
+                    @foreach($footerLocations as $location)
+                        <li>{{ $location }}</li>
+                    @endforeach
+                    @foreach($footerHours as $day => $hours)
+                        @if($day && $hours)
+                            <li>{{ $day }}: {{ $hours }}</li>
+                        @endif
+                    @endforeach
+                    @if($footerPhone)
+                        <li><a href="tel:{{ preg_replace('/[^0-9+]/', '', $footerPhone) }}">{{ $footerPhone }}</a></li>
+                    @endif
+                    @if($footerEmail)
+                        <li><a href="mailto:{{ $footerEmail }}">{{ $footerEmail }}</a></li>
+                    @endif
+                    @if($footerSupportEmail && $footerSupportEmail !== $footerEmail)
+                        <li><a href="mailto:{{ $footerSupportEmail }}">{{ $footerSupportEmail }}</a></li>
+                    @endif
                 </ul>
             </div>
         </div>
         <div class="container footer-bottom">
-            <span>© {{ date('Y') }} ARK AND STAR ENTERPRISE. All rights reserved.</span>
-            <span>Powered by Msoft Ghana</span>
+            <span>© {{ date('Y') }} {{ $footerCompanyName }}. All rights reserved.</span>
+
         </div>
     </footer>

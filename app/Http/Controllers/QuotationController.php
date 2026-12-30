@@ -28,6 +28,8 @@ use App\Mail\QuotationDetails;
 use Mail;
 use Illuminate\Support\Facades\Validator;
 use App\Models\MailSetting;
+use App\Models\Currency;
+use App\Models\GeneralSetting;
 
 class QuotationController extends Controller
 {
@@ -1099,6 +1101,11 @@ class QuotationController extends Controller
         }
 
         $valid_until = date('Y-m-d', strtotime($lims_quotation_data->created_at . ' +30 days'));
+        $general_setting = GeneralSetting::latest()->first();
+        $currency = $general_setting ? Currency::find($general_setting->currency) : null;
+        $currency_code = $currency->code ?? '';
+        $currency_position = $general_setting->currency_position ?? 'prefix';
+        $decimal_places = $general_setting->decimal ?? config('decimal', 2);
 
         // Amount in words
         $amount_in_words = '';
@@ -1111,7 +1118,8 @@ class QuotationController extends Controller
         }
 
         return view('backend.quotation.proforma', compact(
-            'lims_quotation_data', 'product_data', 'valid_until', 'amount_in_words'
+            'lims_quotation_data', 'product_data', 'valid_until', 'amount_in_words',
+            'currency_code', 'currency_position', 'decimal_places'
         ));
     }
 

@@ -39,11 +39,15 @@
 </head>
 <body>
 @php
-    $currency = isset($general_setting) ? $general_setting->currency : '';
-    $currency_position = isset($general_setting) ? $general_setting->currency_position : 'prefix';
-    $fmt = function ($amount) use ($currency, $currency_position) {
-        $value = number_format((float) $amount, config('decimal'));
-        return $currency_position == 'suffix' ? $value . ' ' . $currency : $currency . $value;
+    $fmt = function ($amount) use ($currency_code, $currency_position, $decimal_places) {
+        $value = number_format((float) $amount, (int) $decimal_places, '.', ',');
+        if ($currency_code === '') {
+            return $value;
+        }
+
+        return $currency_position === 'suffix'
+            ? $value . ' ' . $currency_code
+            : $currency_code . ' ' . $value;
     };
 @endphp
 

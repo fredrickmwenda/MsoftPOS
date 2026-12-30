@@ -261,15 +261,17 @@
     <aside class="shop-sidebar">
         <div class="sidebar-block">
             <h3>Categories</h3>
-            <ul class="cat-list">
+            <label class="sr-only" for="category-search">Search categories</label>
+            <input type="search" id="category-search" class="form-control mb-2" placeholder="Search categories..." autocomplete="off">
+            <ul class="cat-list" id="category-list">
                 <li>
                     <a href="{{ route('shop.index') }}" class="{{ !$selectedCategory ? 'active' : '' }}">
                         All Products <small>{{ $categories->sum('product_count') }}</small>
                     </a>
                 </li>
                 @foreach ($categories as $category)
-                    <li>
-                        <a href="{{ route('all.products', ['category' => $category->slug]) }}" class="{{ $selectedCategory && $selectedCategory->slug == $category->slug ? 'active' : '' }}">
+                    <li class="category-filter-item">
+                        <a href="{{ route('all.products', array_filter(['category' => $category->slug, 'q' => $query ?: null])) }}" class="{{ $selectedCategory && $selectedCategory->slug == $category->slug ? 'active' : '' }}">
                             {{ $category->name }} <small>{{ $category->product_count }}</small>
                         </a>
                     </li>
@@ -279,7 +281,7 @@
 
         <div class="sidebar-block">
             <h3>Filter by Price</h3>
-            <form action="{{ route('shop.index') }}" method="GET">
+            <form action="{{ route('all.products') }}" method="GET">
                 @if($selectedCategory) <input type="hidden" name="category" value="{{ $selectedCategory->slug }}"> @endif
                 @if($query) <input type="hidden" name="q" value="{{ $query }}"> @endif
                 <div class="price-inputs">
@@ -367,6 +369,17 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+
+    // Filter the category list immediately without reloading the product results.
+    var categorySearch = document.getElementById('category-search');
+    if (categorySearch) {
+        categorySearch.addEventListener('input', function () {
+            var term = this.value.trim().toLocaleLowerCase();
+            document.querySelectorAll('.category-filter-item').forEach(function (item) {
+                item.hidden = !item.textContent.toLocaleLowerCase().includes(term);
+            });
+        });
+    }
 
     // ---- Add to Cart form submission ----
     document.querySelectorAll('.add-cart-form').forEach(function(form) {
